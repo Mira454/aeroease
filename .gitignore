@@ -45,3 +45,8 @@ secrets.toml
 
 # User defined extras
 # Complete to your desire
+# Generated datasets
+processed_data/
+
+# Fitted preprocessing artifacts
+models/preprocessor.joblib
