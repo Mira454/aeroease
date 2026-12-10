@@ -1,0 +1,8 @@
+*
+!Dockerfile
+!pyproject.toml
+!uv.lock
+!api/
+!api/*.py
+!models/
+!models/baseline_pipeline.joblib
