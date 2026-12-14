@@ -124,15 +124,11 @@ st.markdown("""
 
 @st.cache_resource
 def airport_points():
-    # Keep demo flights available even without the optional airport database.
-    points = {"JFK":(40.641,-73.778), "LAX":(33.942,-118.408),
-              "ORD":(41.974,-87.907), "MIA":(25.796,-80.287),
-              "SEA":(47.450,-122.309), "DEN":(39.856,-104.674)}
-    try:
-        import airportsdata
-    except ImportError:
-        return points
-    points.update({k:(v["lat"],v["lon"]) for k,v in airportsdata.load("IATA").items()})
+    import airportsdata
+    points = {code: (airport["lat"], airport["lon"])
+              for code, airport in airportsdata.load("IATA").items()}
+    # Preserve the West Palm Beach code used in the historical route table.
+    points.setdefault("PBI", (26.683162, -80.095592))
     return points
 
 
@@ -141,13 +137,18 @@ def show_route(origin, dest):
         embed = st.iframe
     else:
         from streamlit.components.v1 import html as embed
-    if not all(c.isascii() and c.isalpha() and len(c)==3 for c in (origin,dest)):
-        return
-    points = airport_points()
+    origin, dest = origin.strip().upper(), dest.strip().upper()
     with st.container(border=True, key="panel_route"):
         st.subheader(f"{origin} → {dest}")
-        if origin not in points or dest not in points:
-            st.caption("Map unavailable for this airport pair.")
+        try:
+            points = airport_points()
+        except ImportError:
+            st.warning("Airport database missing. Install airportsdata in the Streamlit environment.")
+            return
+        missing = [code for code in (origin, dest) if code not in points]
+        if missing:
+            st.info("No coordinates found for " + ", ".join(missing)
+                    + ". Check the three-letter IATA airport code.")
             return
         coords = json.dumps([points[origin], points[dest]])
         embed("""
