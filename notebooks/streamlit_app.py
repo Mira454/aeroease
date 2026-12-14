@@ -572,35 +572,9 @@ else:
     answers = plan["answers"]
     arrival = plan["arrival"]
 
-    dashboard, sidebar = st.columns([2.5, 1], gap="medium")
+    st.html("<style>.stApp .block-container {max-width:none;width:100%}</style>")
 
-    with sidebar:
-        with st.container(border=True, key="panel_saved"):
-            st.subheader("Saved journeys")
-
-            if not state.saved:
-                st.caption("Saved journeys will appear here.")
-
-            for key, saved_plan in state.saved.items():
-                saved_flight = saved_plan["flight"]
-                label = (
-                    f"{saved_flight['date']:%d %b} · "
-                    f"{saved_flight['origin']} → {saved_flight['destination']} · "
-                    f"{saved_flight['number']}"
-                )
-                if st.button(label, key=f"open_{key}"):
-                    state.plan = saved_plan
-                    state.flight = saved_flight.copy()
-                    state.answers = saved_plan["answers"].copy()
-                    state.search = (
-                        saved_flight["number"], saved_flight["origin"], saved_flight["date"]
-                    )
-                    st.rerun()
-
-            st.divider()
-            st.caption("Estimates use historical data. Live flight status is unavailable.")
-
-    with dashboard:
+    with st.container():
         show_brand()
 
         with st.container(border=True, key="panel_arrival"):
@@ -685,3 +659,28 @@ else:
 
         if edit_col.button("Edit details"):
             go_to(1)
+
+    with st.container(border=True, key="panel_saved"):
+        st.subheader("Saved journeys")
+
+        if not state.saved:
+            st.caption("Saved journeys will appear here.")
+
+        for key, saved_plan in state.saved.items():
+            saved_flight = saved_plan["flight"]
+            label = (
+                f"{saved_flight['date']:%d %b} · "
+                f"{saved_flight['origin']} → {saved_flight['destination']} · "
+                f"{saved_flight['number']}"
+            )
+            if st.button(label, key=f"open_{key}"):
+                state.plan = saved_plan
+                state.flight = saved_flight.copy()
+                state.answers = saved_plan["answers"].copy()
+                state.search = (
+                    saved_flight["number"], saved_flight["origin"], saved_flight["date"]
+                )
+                st.rerun()
+
+        st.divider()
+        st.caption("Estimates use historical data. Live flight status is unavailable.")
