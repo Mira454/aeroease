@@ -101,6 +101,15 @@ st.markdown("""
     width:55%;aspect-ratio:1;right:-12%;top:-22%;
     background:repeating-radial-gradient(circle,transparent 0 23px,
         #639CC54d 24px 25px);border-radius:50%}
+.stApp .st-key-panel_risk {
+    border-top:4px solid #639CC5;
+    box-shadow:0 10px 24px #03203d16}
+.risk-number {
+    font:800 clamp(3rem,5vw,4.5rem)/1.1 system-ui;
+    letter-spacing:-.055em;color:#EB2F33}
+.risk-track {height:8px;background:#E1EDF5;border-radius:8px;
+    overflow:hidden;margin:12px 0 4px}
+.risk-track > div {height:100%;background:#EB2F33;border-radius:inherit}
 .plan-label {font:700 .8rem/1.5 monospace;letter-spacing:.16em;
     color:#badef6;margin-bottom:24px}
 .plan-label:before {content:"";display:inline-block;width:28px;height:5px;
@@ -651,8 +660,17 @@ else:
         with risk_col:
             with st.container(border=True, key="panel_risk"):
                 st.subheader("Departure delay risk")
-                value = "Unavailable" if plan["risk"] is None else f"{plan['risk']:.0%}"
-                st.metric("Chance of departing 15+ minutes late", value)
+                risk = plan["risk"]
+                st.write("Chance of departing 15+ minutes late")
+                if risk is None:
+                    st.markdown("**Unavailable**")
+                else:
+                    st.html(f"""
+                    <div class="risk-number">{risk:.0%}</div>
+                    <div class="risk-track" aria-hidden="true">
+                        <div style="width:{risk:.2%}"></div>
+                    </div>
+                    """)
                 st.caption(plan["risk_note"])
 
         with details_col:
