@@ -68,6 +68,21 @@ h2,h3 {letter-spacing:-.035em; text-wrap:balance}
     h2 {font-size:1.55rem!important}
     [data-testid="stColumn"]:not(:has([data-testid="stElementContainer"])) {display:none}
 }
+.travel-disclaimer {
+    background: #f0f7fb;
+    border-left: 3px solid #79b9cc;
+    border-radius: 4px 14px 14px 4px;
+    padding: 16px 20px;
+    margin-top: 20px;
+    color: #48647a;
+    font-size: 0.87rem;
+    line-height: 1.65;
+}
+
+.travel-disclaimer strong {
+    color: #24536c;
+    font-weight: 650;
+}
 </style>
 """, unsafe_allow_html=True)
 
@@ -297,6 +312,20 @@ def show_trip_tools(plan, journey_key):
             lines.append(f"{stamp} - {action}")
         note = "Demo estimates. Check your airline’s check-in and boarding deadlines."
         st.caption(f"All times local to {origin}. {note}")
+        if travel:
+            st.markdown(
+                """
+                <div class="travel-disclaimer">
+                    <strong>ⓘ &nbsp; Travel time estimate</strong><br>
+                    Your suggested leave-home time is based on the
+                    travel duration you entered. It does not account
+                    for live traffic, road closures, public transport
+                    disruptions or other unexpected delays.
+                    Please allow additional time where necessary.
+                </div>
+                """,
+                unsafe_allow_html=True
+            )
         risk = plan["risk"]
         lines.append("Delay risk unavailable" if risk is None else f"Risk of 15+ minute delay: {risk:.0%}")
         lines.append(note)
