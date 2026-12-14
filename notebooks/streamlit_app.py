@@ -22,15 +22,14 @@ st.markdown("""
 }
 header[data-testid="stHeader"] {background:transparent}
 .block-container {max-width:1160px; padding:4rem 2rem 3rem}
-.sky {
-    background:linear-gradient(112deg,#183d62,#176782 75%,#398695);
-    position:relative; overflow:hidden; border-radius:24px;
-    padding:30px 32px; color:white; isolation:isolate;
-}
-.sky svg {position:absolute; right:0; bottom:0; height:100%; width:52%; z-index:-1}
-.brand {font-size:2.1rem; letter-spacing:-.055em; font-weight:700; line-height:1.15}
-.brand span {font-weight:400; color:#b5f2eb}
-.tagline {color:#ebf9ff; margin-top:7px; font-size:.96rem}
+.ae-header {container-type:inline-size;margin:8px 0 24px}
+.ae-wordmark {display:flex;align-items:baseline;color:#03203D;
+    font:800 min(17cqw,5.25rem)/1.08 system-ui,sans-serif;
+    letter-spacing:-.075em;white-space:nowrap}
+.ae-wordmark svg {width:.82em;height:.78em;flex:none;margin-right:-.045em}
+.ae-wordmark span {color:#417CA5;font-weight:550;letter-spacing:-.065em}
+.ae-slogan {color:#355776;margin:8px 0 0 .15em;
+    font:500 clamp(.9rem,4cqw,1.12rem)/1.45 system-ui,sans-serif}
 .steps {display:flex; gap:8px; margin:22px 0 4px}
 .steps span {flex:1; color:#50667c; font-size:.84rem; padding-top:8px;
     border-top:3px solid #c9dbe5}
@@ -55,10 +54,6 @@ h2,h3 {letter-spacing:-.035em; text-wrap:balance}
 [data-testid="stMetricValue"] {color:#10687d; font-weight:650}
 @media(max-width:700px) {
     .block-container {padding:3.75rem 1rem 2rem}
-    .sky {padding:22px 18px; border-radius:18px}
-    .sky svg {width:40%; bottom:15px}
-    .brand {font-size:1.75rem}
-    .tagline {font-size:.83rem}
     .steps span {font-size:.75rem}
     h2 {font-size:1.55rem!important}
     [data-testid="stColumn"]:not(:has([data-testid="stElementContainer"])) {display:none}
@@ -85,8 +80,6 @@ h2,h3 {letter-spacing:-.035em; text-wrap:balance}
 st.markdown("""
 <style>
 .stApp {background:#f1f6fa;color:#03203D}
-.sky {background:#03203D;border-radius:16px}
-.brand span {color:#99c9ea}
 .steps .active {border-color:#EB2F33;color:#03203D}
 .stApp button:is([kind="primary"],[kind="primaryFormSubmit"]) {
     background:#03203D;border-color:#03203D}
@@ -351,24 +344,15 @@ def show_trip_tools(plan, journey_key):
             lines.append(f"{stamp} - {action}")
         note = "Demo estimates. Check your airline’s check-in and boarding deadlines."
         st.caption(f"All times local to {origin}. {note}")
-        if travel:
-            st.markdown(
-                """
-                <div class="travel-disclaimer">
-                    <strong>ⓘ &nbsp; Travel time estimate</strong><br>
-                    Your suggested leave-home time is based on the
-                    travel duration you entered. It does not account
-                    for live traffic, road closures, public transport
-                    disruptions or other unexpected delays.
-                    Please allow additional time where necessary.
-                </div>
-                """,
-                unsafe_allow_html=True
-            )
-
+        travel_note = (
+            "Your suggested leave-home time is based on the travel time you enter. "
+            "AeroEase doesn’t account for live traffic, road closures or transit disruptions "
+            "and isn’t responsible for delays caused by these or other external factors. "
+            "Check your route and allow extra time."
+        )
         risk = plan["risk"]
         lines.append("Delay risk unavailable" if risk is None else f"Risk of 15+ minute delay: {risk:.0%}")
-        lines.append(note)
+        lines.extend([note, travel_note])
         left, right = st.columns(2)
         left.download_button("Download trip plan", "\n".join(lines), "AeroEase.txt", "text/plain")
 
@@ -383,18 +367,24 @@ def show_trip_tools(plan, journey_key):
             if any(t.replace(tzinfo=zone).utcoffset() != t.replace(tzinfo=zone, fold=1).utcoffset()
                    for t in (arrival, departure)):
                 st.caption("Calendar export unavailable during a clock change.")
-                return
-            calendar = "\r\n".join([
-                "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//AeroEase//Travel//EN",
-                "BEGIN:VEVENT", f"UID:{uuid5(NAMESPACE_URL, str(journey_key))}@aeroease",
-                f"DTSTAMP:{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}",
-                f"DTSTART:{utc_stamp(arrival)}", f"DTEND:{utc_stamp(departure)}",
-                f"SUMMARY:Airport time at {origin} before departure to {dest}",
-                f"LOCATION:{origin}", "END:VEVENT", "END:VCALENDAR", ""
-            ])
-            right.download_button("Add airport time to calendar", calendar, "AeroEase.ics", "text/calendar")
+            else:
+                calendar = "\r\n".join([
+                    "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//AeroEase//Travel//EN",
+                    "BEGIN:VEVENT", f"UID:{uuid5(NAMESPACE_URL, str(journey_key))}@aeroease",
+                    f"DTSTAMP:{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}",
+                    f"DTSTART:{utc_stamp(arrival)}", f"DTEND:{utc_stamp(departure)}",
+                    f"SUMMARY:Airport time at {origin} before departure to {dest}",
+                    f"LOCATION:{origin}", "END:VEVENT", "END:VCALENDAR", ""
+                ])
+                right.download_button("Add airport time to calendar", calendar, "AeroEase.ics", "text/calendar")
         else:
             right.caption("Calendar export unavailable for this airport.")
+
+        st.markdown(
+            '<div class="travel-disclaimer"><strong>Travel time estimate</strong><br>'
+            + travel_note + '</div>',
+            unsafe_allow_html=True,
+        )
 
 
 def build_plan():
@@ -426,17 +416,14 @@ def build_plan():
 
 def show_brand():
     st.html("""
-    <div class="sky">
-      <svg viewBox="0 0 360 130" aria-hidden="true" preserveAspectRatio="xMaxYMid meet">
-        <circle cx="301" cy="68" r="52" fill="#bef6ef" opacity=".14"/>
-        <path d="M0 130 Q70 86 135 110 T275 99 T380 72 V150 H0" fill="#ddffff" opacity=".16"/>
-        <path d="M35 116 C94 42 152 134 268 49" stroke="#baf5ef" stroke-width="2"
-          stroke-dasharray="3 7" stroke-linecap="round" fill="none"/>
-        <path transform="translate(290 35) rotate(-32)" fill="white"
-          d="M24 0 Q23 -3 15 -3 H5 L-7 -18 H-12 L-6 -3 H-17 L-22 -8 H-25 L-22 0 L-25 8 H-22 L-17 3 H-6 L-12 18 H-7 L5 3 H15 Q23 3 24 0"/>
-      </svg>
-      <div class="brand">Aero<span>Ease</span></div>
-      <div class="tagline">A smoother start to every flight</div>
+    <div class="ae-header">
+      <div class="ae-wordmark" role="img" aria-label="AeroEase">
+        <svg viewBox="0 0 82 78" aria-hidden="true">
+          <path fill="#03203D" d="M5 78 34 3H51L78 78H59L42 25 24 78Z"/>
+          <path fill="#EB2F33" d="M0 68Q30 46 79 38L58 57 59 49Q32 54 0 68Z"/>
+        </svg>ero<span>Ease</span>
+      </div>
+      <div class="ae-slogan">A smoother start to every flight</div>
     </div>
     """)
 
