@@ -326,6 +326,7 @@ def show_trip_tools(plan, journey_key):
                 """,
                 unsafe_allow_html=True
             )
+
         risk = plan["risk"]
         lines.append("Delay risk unavailable" if risk is None else f"Risk of 15+ minute delay: {risk:.0%}")
         lines.append(note)
