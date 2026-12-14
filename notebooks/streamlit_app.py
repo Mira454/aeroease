@@ -26,7 +26,10 @@ header[data-testid="stHeader"] {background:transparent}
 .ae-wordmark {display:flex;align-items:baseline;color:#03203D;
     font:800 min(17cqw,5.25rem)/1.08 system-ui,sans-serif;
     letter-spacing:-.075em;white-space:nowrap}
-.ae-wordmark svg {width:.82em;height:.78em;flex:none;margin-right:-.045em}
+.ae-wordmark b {position:relative;font:inherit;color:#03203D}
+.ae-wordmark b::after {content:"";position:absolute;left:0;top:60%;
+    width:112%;height:.095em;background:#EB2F33;transform:rotate(-15deg);
+    clip-path:polygon(0 75%,100% 0,74% 100%,77% 55%)}
 .ae-wordmark span {color:#417CA5;font-weight:550;letter-spacing:-.065em}
 .ae-slogan {color:#355776;margin:8px 0 0 .15em;
     font:500 clamp(.9rem,4cqw,1.12rem)/1.45 system-ui,sans-serif}
@@ -417,12 +420,7 @@ def build_plan():
 def show_brand():
     st.html("""
     <div class="ae-header">
-      <div class="ae-wordmark" role="img" aria-label="AeroEase">
-        <svg viewBox="0 0 82 78" aria-hidden="true">
-          <path fill="#03203D" d="M5 78 34 3H51L78 78H59L42 25 24 78Z"/>
-          <path fill="#EB2F33" d="M0 68Q30 46 79 38L58 57 59 49Q32 54 0 68Z"/>
-        </svg>ero<span>Ease</span>
-      </div>
+      <div class="ae-wordmark"><b>A</b>ero<span>Ease</span></div>
       <div class="ae-slogan">A smoother start to every flight</div>
     </div>
     """)
