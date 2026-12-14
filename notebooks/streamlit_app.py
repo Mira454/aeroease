@@ -14,11 +14,6 @@ import streamlit as st  # type: ignore[import-not-found]
 
 st.set_page_config(page_title="AeroEase", page_icon="✈️", layout="wide")
 
-design = st.sidebar.radio(
-    "Airport plan design",
-    ["A — Cloud Nine", "B — Deep Ocean", "C — Boarding Pass"]
-)
-
 st.markdown("""
 <style>
 .stApp {
@@ -86,104 +81,139 @@ h2,h3 {letter-spacing:-.035em; text-wrap:balance}
 </style>
 """, unsafe_allow_html=True)
 
-designs = {
-    "A — Cloud Nine": """
-        .stApp .st-key-panel_arrival {
-            background:
-                radial-gradient(circle at 85% 20%,
-                    #ffffff 0%, transparent 32%),
-                linear-gradient(120deg, #d6ecff, #d8f6f2);
-            border: 1px solid #b9dfe9;
-            box-shadow: 0 15px 40px #267a9c22;
-            --plan-text: #173d5c;
-            --plan-accent: #08798a;
-            --plan-muted: #42637a;
-        }
-    """,
 
-    "B — Deep Ocean": """
-        .stApp .st-key-panel_arrival {
-            background:
-                radial-gradient(circle at 90% 10%,
-                    #268b9655, transparent 40%),
-                linear-gradient(120deg, #102e4c, #116879);
-            border: 1px solid #27788a;
-            box-shadow: 0 18px 45px #143d6240;
-            --plan-text: #ffffff;
-            --plan-accent: #a4f5e8;
-            --plan-muted: #d3eaf3;
-        }
-    """,
+st.markdown("""
+<style>
+.stApp {background:#f1f6fa;color:#03203D}
+.sky {background:#03203D;border-radius:16px}
+.brand span {color:#99c9ea}
+.steps .active {border-color:#EB2F33;color:#03203D}
+.stApp button:is([kind="primary"],[kind="primaryFormSubmit"]) {
+    background:#03203D;border-color:#03203D}
+[data-testid="stMetricValue"] {color:#03203D}
+.stApp .st-key-panel_arrival {
+    background:#03203D;border:0;border-radius:16px;
+    padding:clamp(22px,4vw,44px);margin:10px 0 16px;
+    box-shadow:0 12px 30px #03203d20;position:relative;
+    isolation:isolate;overflow:hidden}
+.st-key-panel_arrival:after {
+    content:"";position:absolute;z-index:-1;pointer-events:none;
+    width:55%;aspect-ratio:1;right:-12%;top:-22%;
+    background:repeating-radial-gradient(circle,transparent 0 23px,
+        #639CC54d 24px 25px);border-radius:50%}
+.plan-label {font:700 .8rem/1.5 monospace;letter-spacing:.16em;
+    color:#badef6;margin-bottom:24px}
+.plan-label:before {content:"";display:inline-block;width:28px;height:5px;
+    background:#EB2F33;margin:0 12px 3px 0}
+.plan-intro {font-size:1.2rem;color:white}
+.plan-time {font:800 clamp(4rem,9vw,7.4rem)/1.07 system-ui;
+    letter-spacing:-.07em;color:white;margin:2px 0 14px}
+.plan-date {color:#c6e4f8;font-size:1rem}
+.stApp .st-key-panel_arrival :is(p,strong) {color:white}
+.stApp .st-key-panel_arrival [data-testid="stCaptionContainer"] p {color:#c6e4f8}
+.travel-disclaimer {background:#edf5fb;border-left-color:#639CC5;color:#03203D}
+@media(max-width:650px){.st-key-panel_arrival:after{opacity:.35}}
+</style>
+""", unsafe_allow_html=True)
 
-    "C — Boarding Pass": """
-        .stApp .st-key-panel_arrival {
-            background: linear-gradient(105deg, #ffffff, #f1fbfc);
-            border: 1px solid #c9e2e8;
-            border-left: 7px solid #13899a;
-            box-shadow: 0 12px 35px #17466818;
-            --plan-text: #163957;
-            --plan-accent: #08798a;
-            --plan-muted: #506b80;
-        }
 
-        .plan-date {
-            border-bottom: 2px dashed #c7dce5;
-            padding-bottom: 20px;
-        }
-    """
+@st.cache_resource
+def airport_points():
+    # Keep demo flights available even without the optional airport database.
+    points = {"JFK":(40.641,-73.778), "LAX":(33.942,-118.408),
+              "ORD":(41.974,-87.907), "MIA":(25.796,-80.287),
+              "SEA":(47.450,-122.309), "DEN":(39.856,-104.674)}
+    try:
+        import airportsdata
+    except ImportError:
+        return points
+    points.update({k:(v["lat"],v["lon"]) for k,v in airportsdata.load("IATA").items()})
+    return points
+
+
+def show_route(origin, dest):
+    if hasattr(st, "iframe"):
+        embed = st.iframe
+    else:
+        from streamlit.components.v1 import html as embed
+    if not all(c.isascii() and c.isalpha() and len(c)==3 for c in (origin,dest)):
+        return
+    points = airport_points()
+    with st.container(border=True, key="panel_route"):
+        st.subheader(f"{origin} → {dest}")
+        if origin not in points or dest not in points:
+            st.caption("Map unavailable for this airport pair.")
+            return
+        coords = json.dumps([points[origin], points[dest]])
+        embed("""
+<style>
+body{margin:0;background:#03203D;color:white;font:14px system-ui}
+svg{display:block;width:100%;height:280px}
+button{position:absolute;bottom:12px;right:12px;background:#03203D;color:white;
+border:1px solid #639CC5;border-radius:20px;padding:6px 14px;cursor:pointer}
+</style>
+<svg id="map" role="img" aria-label="Illustrative flight route">
+<g id="land"></g>
+<path id="line" stroke="white" fill="none" stroke-width="2" stroke-dasharray="5 6"/>
+<g id="pins"></g>
+<g id="plane" fill="white" stroke="#03203D" stroke-width="1.4" stroke-linejoin="round">
+<path d="M19 0 Q17 -3 11 -3 L4 -3 -5 -17 -9 -17 -5 -3 -13 -2 -17 -7 -19 -7 -17 0 -19 7 -17 7 -13 2 -5 3 -9 17 -5 17 4 3 11 3 Q17 3 19 0Z"/>
+</g></svg>
+<button id="play">Pause</button>
+<script>
+const coords = """ + coords + """;
+const $=id=>document.getElementById(id);
+const svg=$('map'), line=$('line'), plane=$('plane');
+let paused=matchMedia('(prefers-reduced-motion: reduce)').matches, elapsed=paused?3500:0;
+let last=performance.now(), world;
+function label(){ $('play').textContent=paused?'Play':'Pause' }
+label();
+$('play').onclick=()=>{paused=!paused;label()};
+function draw(){
+ const w=svg.clientWidth;
+ let a=[55,170], b=[w-55,170];
+ if(world && w>160){
+   const ends=coords.map(([lat,lon])=>[lon,lat]);
+   const center=d3.geoInterpolate(...ends)(.5);
+   const proj=d3.geoAzimuthalEquidistant().rotate([-center[0],-center[1]])
+     .fitExtent([[44,74],[w-44,230]],{type:'MultiPoint',coordinates:ends});
+   [a,b]=ends.map(p=>proj(p));
+   $('land').innerHTML='<path fill="#639CC5" stroke="#03203D" stroke-width=".6" d="'+d3.geoPath(proj)(world)+'"/>';
+ }
+ const dx=b[0]-a[0],dy=b[1]-a[1], len=Math.hypot(dx,dy)||1;
+ const bend=Math.min(82,len*.29)*(dx<0?-1:1);
+ const x=Math.max(24,Math.min(w-24,(a[0]+b[0])/2+dy/len*bend));
+ const y=(a[1]+b[1])/2-dx/len*bend;
+ line.setAttribute('d',`M${a} Q${x},${y} ${b}`);
+ $('pins').innerHTML=[a,b].map(([x,y],i)=>`<g transform="translate(${x},${y})">
+ <path fill="#EB2F33" stroke="white" stroke-width="1.5" d="M0 0 Q-11 -12 -11 -19 A11 11 0 1 1 11 -19 Q11 -12 0 0"/>
+ <circle cy="-19" r="4" fill="white"/>
+ <rect x="-24" y="-58" width="48" height="23" rx="6" fill="#03203D"/>
+ <text y="-42" text-anchor="middle" fill="white" font-weight="700">${['FROM_CODE','TO_CODE'][i]}</text></g>`).join('');
 }
+draw();new ResizeObserver(draw).observe(svg);
+function tick(now){
+ if(!paused) elapsed+=Math.min(now-last,80);
+ last=now;
+ const len=line.getTotalLength(), t=Math.min(1,(elapsed%8500)/7000);
+ const p=line.getPointAtLength(t*len), q=line.getPointAtLength(Math.min(len,t*len+1));
+ plane.setAttribute('transform',`translate(${p.x},${p.y}) rotate(${Math.atan2(q.y-p.y,q.x-p.x)*180/Math.PI})`);
+ plane.style.opacity=Math.min(1,t*12,(1-t)*12);
+ requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+</script>
+<script src="https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/topojson-client@3.1.0/dist/topojson-client.min.js"></script>
+<script>
+if(window.d3 && window.topojson)
+ d3.json('https://cdn.jsdelivr.net/npm/world-atlas@2.0.2/countries-50m.json')
+ .then(data=>{world=topojson.feature(data,data.objects.countries);draw()})
+ .catch(()=>{world=null;draw()});
+</script>
+""".replace("FROM_CODE", origin).replace("TO_CODE", dest), height=280)
+        st.caption("Illustrative route only · No live tracking · Map data © Natural Earth")
 
-st.markdown(
-    "<style>" + designs[design] + """
-    .stApp .st-key-panel_arrival {
-        border-radius: 26px;
-        padding: clamp(24px, 4vw, 42px);
-        margin: 12px 0 20px;
-    }
-
-    .plan-label {
-        font-size: 0.82rem;
-        font-weight: 700;
-        letter-spacing: 0.2em;
-        color: var(--plan-accent);
-        margin-bottom: 18px;
-    }
-
-    .plan-intro {
-        font-size: 1.25rem;
-        font-weight: 500;
-        color: var(--plan-text);
-    }
-
-    .plan-time {
-        font-size: clamp(3.8rem, 8vw, 6rem);
-        font-weight: 750;
-        letter-spacing: -0.065em;
-        line-height: 1.1;
-        color: var(--plan-text);
-        margin: 4px 0 12px;
-        font-variant-numeric: tabular-nums;
-    }
-
-    .plan-date {
-        font-size: 1rem;
-        color: var(--plan-muted);
-        margin-bottom: 8px;
-    }
-
-    .stApp .st-key-panel_arrival p,
-    .stApp .st-key-panel_arrival strong {
-        color: var(--plan-text);
-    }
-
-    .stApp .st-key-panel_arrival
-    [data-testid="stCaptionContainer"] p {
-        color: var(--plan-muted);
-    }
-    </style>
-    """,
-    unsafe_allow_html=True
-)
 
 # Demo timetable. Each example is available on the date the passenger selects.
 airports = {
@@ -585,7 +615,7 @@ else:
 
             st.markdown(
                 f"""
-                <div class="plan-label">✈ &nbsp; YOUR AIRPORT PLAN</div>
+                <div class="plan-label">YOUR AIRPORT PLAN</div>
 
                 <div class="plan-intro">
                     Arrive at {escape(flight['origin'])} by
@@ -633,6 +663,7 @@ else:
                     if flight.get(field):
                         st.write(f"{field.title()}: {flight[field]}")
 
+        show_route(flight["origin"], flight["destination"])
         save_col, edit_col = st.columns(2)
         journey_key = (
             flight["date"], flight["number"], flight["origin"], flight["destination"]
