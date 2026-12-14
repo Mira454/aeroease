@@ -14,6 +14,11 @@ import streamlit as st  # type: ignore[import-not-found]
 
 st.set_page_config(page_title="AeroEase", page_icon="✈️", layout="wide")
 
+design = st.sidebar.radio(
+    "Airport plan design",
+    ["A — Cloud Nine", "B — Deep Ocean", "C — Boarding Pass"]
+)
+
 st.markdown("""
 <style>
 .stApp {
@@ -66,6 +71,104 @@ h2,h3 {letter-spacing:-.035em; text-wrap:balance}
 </style>
 """, unsafe_allow_html=True)
 
+designs = {
+    "A — Cloud Nine": """
+        .stApp .st-key-panel_arrival {
+            background:
+                radial-gradient(circle at 85% 20%,
+                    #ffffff 0%, transparent 32%),
+                linear-gradient(120deg, #d6ecff, #d8f6f2);
+            border: 1px solid #b9dfe9;
+            box-shadow: 0 15px 40px #267a9c22;
+            --plan-text: #173d5c;
+            --plan-accent: #08798a;
+            --plan-muted: #42637a;
+        }
+    """,
+
+    "B — Deep Ocean": """
+        .stApp .st-key-panel_arrival {
+            background:
+                radial-gradient(circle at 90% 10%,
+                    #268b9655, transparent 40%),
+                linear-gradient(120deg, #102e4c, #116879);
+            border: 1px solid #27788a;
+            box-shadow: 0 18px 45px #143d6240;
+            --plan-text: #ffffff;
+            --plan-accent: #a4f5e8;
+            --plan-muted: #d3eaf3;
+        }
+    """,
+
+    "C — Boarding Pass": """
+        .stApp .st-key-panel_arrival {
+            background: linear-gradient(105deg, #ffffff, #f1fbfc);
+            border: 1px solid #c9e2e8;
+            border-left: 7px solid #13899a;
+            box-shadow: 0 12px 35px #17466818;
+            --plan-text: #163957;
+            --plan-accent: #08798a;
+            --plan-muted: #506b80;
+        }
+
+        .plan-date {
+            border-bottom: 2px dashed #c7dce5;
+            padding-bottom: 20px;
+        }
+    """
+}
+
+st.markdown(
+    "<style>" + designs[design] + """
+    .stApp .st-key-panel_arrival {
+        border-radius: 26px;
+        padding: clamp(24px, 4vw, 42px);
+        margin: 12px 0 20px;
+    }
+
+    .plan-label {
+        font-size: 0.82rem;
+        font-weight: 700;
+        letter-spacing: 0.2em;
+        color: var(--plan-accent);
+        margin-bottom: 18px;
+    }
+
+    .plan-intro {
+        font-size: 1.25rem;
+        font-weight: 500;
+        color: var(--plan-text);
+    }
+
+    .plan-time {
+        font-size: clamp(3.8rem, 8vw, 6rem);
+        font-weight: 750;
+        letter-spacing: -0.065em;
+        line-height: 1.1;
+        color: var(--plan-text);
+        margin: 4px 0 12px;
+        font-variant-numeric: tabular-nums;
+    }
+
+    .plan-date {
+        font-size: 1rem;
+        color: var(--plan-muted);
+        margin-bottom: 8px;
+    }
+
+    .stApp .st-key-panel_arrival p,
+    .stApp .st-key-panel_arrival strong {
+        color: var(--plan-text);
+    }
+
+    .stApp .st-key-panel_arrival
+    [data-testid="stCaptionContainer"] p {
+        color: var(--plan-muted);
+    }
+    </style>
+    """,
+    unsafe_allow_html=True
+)
 
 # Demo timetable. Each example is available on the date the passenger selects.
 airports = {
@@ -447,11 +550,27 @@ else:
         show_brand()
 
         with st.container(border=True, key="panel_arrival"):
-            st.caption("YOUR AIRPORT PLAN")
-            st.header(f"Be at {flight['origin']} by {arrival:%H:%M}")
-            st.write(
-                f"**{arrival:%A, %d %B %Y}** · Local time at "
-                f"{airport_label(flight['origin'])}"
+
+            from html import escape
+
+            st.markdown(
+                f"""
+                <div class="plan-label">✈ &nbsp; YOUR AIRPORT PLAN</div>
+
+                <div class="plan-intro">
+                    Arrive at {escape(flight['origin'])} by
+                </div>
+
+                <div class="plan-time">
+                    {arrival:%H:%M}
+                </div>
+
+                <div class="plan-date">
+                    {arrival:%A, %d %B %Y} &nbsp; · &nbsp;
+                    Local time at {escape(airport_label(flight['origin']))}
+                </div>
+                """,
+                unsafe_allow_html=True
             )
 
             parts = ["90 minutes at the airport"]
