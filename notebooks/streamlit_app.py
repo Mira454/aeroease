@@ -443,7 +443,7 @@ if state.step < 4:
         # STEP 1 — Find and confirm the flight
         if state.step == 1:
             st.header("Find your flight")
-            st.caption("AeroEase currently supports only domestic flights within the U.S.")
+            st.markdown("**AeroEase supports U.S. domestic flights only.**")
             st.caption("Use your booking details for future flights. No live schedule lookup. Demo available for AA100 from JFK.")
 
             previous = state.search or ("", "", date.today())
