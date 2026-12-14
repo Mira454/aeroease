@@ -107,7 +107,7 @@ st.markdown("""
     background:#EB2F33;margin:0 12px 3px 0}
 .plan-intro {font-size:1.2rem;color:white}
 .plan-time {font:800 clamp(4rem,9vw,7.4rem)/1.07 system-ui;
-    letter-spacing:-.07em;color:white;margin:2px 0 14px}
+    letter-spacing:-.07em;color:#EB2F33;margin:2px 0 14px}
 .plan-date {color:#c6e4f8;font-size:1rem}
 .stApp .st-key-panel_arrival :is(p,strong) {color:white}
 .stApp .st-key-panel_arrival [data-testid="stCaptionContainer"] p {color:#c6e4f8}
@@ -644,6 +644,8 @@ else:
             st.write(f"Your flight departs at **{flight['departure']:%H:%M}**.")
             st.caption(f"Demo buffer: {plan['minutes']} minutes total — " + " + ".join(parts) + ".")
 
+        show_route(flight["origin"], flight["destination"])
+
         risk_col, details_col = st.columns(2)
 
         with risk_col:
@@ -663,7 +665,6 @@ else:
                     if flight.get(field):
                         st.write(f"{field.title()}: {flight[field]}")
 
-        show_route(flight["origin"], flight["destination"])
         save_col, edit_col = st.columns(2)
         journey_key = (
             flight["date"], flight["number"], flight["origin"], flight["destination"]
