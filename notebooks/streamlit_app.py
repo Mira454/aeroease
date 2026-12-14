@@ -1,3 +1,9 @@
+import csv
+import json
+from pathlib import Path
+from datetime import timezone
+from uuid import NAMESPACE_URL, uuid5
+from zoneinfo import ZoneInfo
 import os
 from datetime import date, datetime, time, timedelta
 from urllib.parse import urlencode
@@ -10,26 +16,53 @@ st.set_page_config(page_title="AeroEase", page_icon="✈️", layout="wide")
 
 st.markdown("""
 <style>
-    .block-container {
-        max-width: 1150px;
-        padding-top: 2rem;
-        padding-bottom: 3rem;
-    }
-    .brand {
-        font-size: 2.7rem;
-        font-weight: 750;
-        line-height: 1.15;
-    }
-    .tagline {
-        color: #656565;
-        font-size: 1.2rem;
-        margin: .2rem 0 1.5rem;
-    }
-    button[kind="primary"] {
-        background-color: #205baa;
-        border-color: #205baa;
-        color: white;
-    }
+.stApp {
+    background: radial-gradient(ellipse at 85% 4%, #d7eff2, transparent 53%),
+                linear-gradient(155deg,#e4effd,#f9fbfd 60%,#eef6fc);
+}
+header[data-testid="stHeader"] {background:transparent}
+.block-container {max-width:1160px; padding:4rem 2rem 3rem}
+.sky {
+    background:linear-gradient(112deg,#183d62,#176782 75%,#398695);
+    position:relative; overflow:hidden; border-radius:24px;
+    padding:30px 32px; color:white; isolation:isolate;
+}
+.sky svg {position:absolute; right:0; bottom:0; height:100%; width:52%; z-index:-1}
+.brand {font-size:2.1rem; letter-spacing:-.055em; font-weight:700; line-height:1.15}
+.brand span {font-weight:400; color:#b5f2eb}
+.tagline {color:#ebf9ff; margin-top:7px; font-size:.96rem}
+.steps {display:flex; gap:8px; margin:22px 0 4px}
+.steps span {flex:1; color:#50667c; font-size:.84rem; padding-top:8px;
+    border-top:3px solid #c9dbe5}
+.steps .active {border-color:#12788a; color:#09586b; font-weight:650}
+h2,h3 {letter-spacing:-.035em; text-wrap:balance}
+[data-testid="stForm"], [class*="st-key-panel_"] {
+    background:#ffffffec; border:1px solid #dfeaf1; border-radius:21px;
+    padding:clamp(16px,2vw,26px); box-shadow:0 10px 32px #244f7410;
+}
+[data-testid="stCaptionContainer"] p {color:#526a80}
+[data-baseweb="input"], [data-baseweb="select"] > div {border-radius:12px}
+.stApp button:is([kind="primary"],[kind="secondary"],[kind="primaryFormSubmit"]) {
+    border-radius:13px; min-height:44px; padding:8px 19px;
+    transition:box-shadow .2s,transform .2s;
+}
+.stApp button:is([kind="primary"],[kind="primaryFormSubmit"]) {
+    background:#116980; color:white; border-color:#116980;
+}
+@media (hover:hover) and (prefers-reduced-motion:no-preference) {
+    .stApp button[kind]:enabled:hover {transform:translateY(-1px); box-shadow:0 5px 15px #153d6020}
+}
+[data-testid="stMetricValue"] {color:#10687d; font-weight:650}
+@media(max-width:700px) {
+    .block-container {padding:3.75rem 1rem 2rem}
+    .sky {padding:22px 18px; border-radius:18px}
+    .sky svg {width:40%; bottom:15px}
+    .brand {font-size:1.75rem}
+    .tagline {font-size:.83rem}
+    .steps span {font-size:.75rem}
+    h2 {font-size:1.55rem!important}
+    [data-testid="stColumn"]:not(:has([data-testid="stElementContainer"])) {display:none}
+}
 </style>
 """, unsafe_allow_html=True)
 
@@ -56,11 +89,16 @@ demo_flights = {
     ("DL300", "SEA"): ("DL", "DEN", time(9, 30)),
 }
 
-route_miles = {
-    ("JFK", "LAX"): 2475,
-    ("ORD", "MIA"): 1197,
-    ("SEA", "DEN"): 1024,
-}
+@st.cache_data
+def load_distances():
+    with Path(__file__).with_name("route_distances.csv").open(newline="") as file:
+        return {(row["Origin"], row["Dest"]): float(row["Distance"])
+                for row in csv.DictReader(file)}
+
+
+def distance_for(origin, dest):
+    routes = load_distances()
+    return routes.get((origin, dest)) or routes.get((dest, origin))
 
 
 # Session data survives Back, Continue, and Edit details.
@@ -86,7 +124,7 @@ def delay_estimate(flight):
     """Ask the existing AeroEase FastAPI endpoint for its prediction."""
     origin = flight["origin"]
     dest = flight["destination"]
-    miles = route_miles.get((origin, dest)) or route_miles.get((dest, origin))
+    miles = distance_for(origin, dest)
 
     if miles is None:
         return None, "Route distance is unavailable for this flight."
@@ -99,18 +137,92 @@ def delay_estimate(flight):
         "departure_time": flight["departure"].strftime("%H:%M"),
         "distance_miles": miles,
     }
-    base = os.getenv("AEROEASE_API_URL", "http://127.0.0.1:8000").rstrip("/")
+    base = (os.getenv("AEROEASE_API_URL", "").strip()
+            or "https://aeroease-api-507133706230.europe-west1.run.app").rstrip("/")
 
     try:
-        response = requests.get(f"{base}/predict?{urlencode(params)}", timeout=5)
+        response = requests.get(f"{base}/predict?{urlencode(params)}", timeout=(5, 30))
         response.raise_for_status()
         risk = float(response.json()["delay_probability"])
         if 0 <= risk <= 1:
             return risk, "Based on historical flight data from 2021–22."
-    except (requests.RequestException, ValueError, TypeError, KeyError):
-        pass
+    except requests.HTTPError as error:
+        return None, f"Prediction request failed (HTTP {error.response.status_code})."
+    except requests.RequestException:
+        return None, "Could not reach the prediction API. Check AEROEASE_API_URL."
+    except (ValueError, TypeError, KeyError):
+        return None, "The prediction API returned an invalid response."
 
     return None, "The prediction API could not return an estimate."
+
+
+@st.cache_data
+def route_history():
+    return json.loads(Path(__file__).with_name("routes_2021.json").read_text())
+
+
+def show_trip_tools(plan, journey_key):
+    flight = plan["flight"]
+    origin, dest = flight["origin"], flight["destination"]
+    departure = datetime.combine(flight["date"], flight["departure"])
+    arrival = plan["arrival"]
+    record = route_history().get(origin + dest)
+
+    with st.container(border=True, key="panel_history"):
+        st.subheader(f"{origin} → {dest} in 2021")
+        if record:
+            delayed, total = record
+            st.write(f"**{delayed / total:.1%}** of flights departed at least 15 minutes late.")
+            st.caption(f"{delayed:,} of {total:,} departures across all airlines. "
+                       "Cancelled flights and missing outcomes excluded. Historical data only.")
+        else:
+            st.caption("No historical data for this route.")
+
+    with st.container(border=True, key="panel_timeline"):
+        st.subheader("Your travel timeline")
+        travel = st.number_input("Travel time to the airport in minutes (optional)",
+                                 min_value=0, max_value=1440, value=None, step=5,
+                                 key=f"travel_{journey_key}")
+        events = []
+        if travel:
+            events.append((arrival - timedelta(minutes=travel), "Leave home"))
+        events.extend([(arrival, f"Arrive at {origin}"), (departure, "Scheduled departure")])
+        lines = [f"AeroEase | {flight['number']} | {origin} to {dest}", f"Local time at {origin}"]
+        for moment, action in events:
+            stamp = moment.strftime("%a %d %b %Y · %H:%M")
+            st.write(f"**{stamp}**  ·  {action}")
+            lines.append(f"{stamp} - {action}")
+        note = "Demo estimates. Check your airline’s check-in and boarding deadlines."
+        st.caption(f"All times local to {origin}. {note}")
+        risk = plan["risk"]
+        lines.append("Delay risk unavailable" if risk is None else f"Risk of 15+ minute delay: {risk:.0%}")
+        lines.append(note)
+        left, right = st.columns(2)
+        left.download_button("Download trip plan", "\n".join(lines), "AeroEase.txt", "text/plain")
+
+        # Use the departure airport's time zone even when viewing from abroad.
+        zones = {"JFK": "America/New_York", "MIA": "America/New_York",
+                 "ORD": "America/Chicago", "DEN": "America/Denver",
+                 "SEA": "America/Los_Angeles", "LAX": "America/Los_Angeles"}
+        if origin in zones:
+            zone = ZoneInfo(zones[origin])
+            def utc_stamp(moment):
+                return moment.replace(tzinfo=zone).astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+            if any(t.replace(tzinfo=zone).utcoffset() != t.replace(tzinfo=zone, fold=1).utcoffset()
+                   for t in (arrival, departure)):
+                st.caption("Calendar export unavailable during a clock change.")
+                return
+            calendar = "\r\n".join([
+                "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//AeroEase//Travel//EN",
+                "BEGIN:VEVENT", f"UID:{uuid5(NAMESPACE_URL, str(journey_key))}@aeroease",
+                f"DTSTAMP:{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}",
+                f"DTSTART:{utc_stamp(arrival)}", f"DTEND:{utc_stamp(departure)}",
+                f"SUMMARY:Airport time at {origin} before departure to {dest}",
+                f"LOCATION:{origin}", "END:VEVENT", "END:VCALENDAR", ""
+            ])
+            right.download_button("Add airport time to calendar", calendar, "AeroEase.ics", "text/calendar")
+        else:
+            right.caption("Calendar export unavailable for this airport.")
 
 
 def build_plan():
@@ -141,11 +253,20 @@ def build_plan():
 
 
 def show_brand():
-    st.markdown('<div class="brand">✈ AeroEase</div>', unsafe_allow_html=True)
-    st.markdown(
-        '<div class="tagline">A Smoother Start To Every Flight</div>',
-        unsafe_allow_html=True,
-    )
+    st.html("""
+    <div class="sky">
+      <svg viewBox="0 0 360 130" aria-hidden="true" preserveAspectRatio="xMaxYMid meet">
+        <circle cx="301" cy="68" r="52" fill="#bef6ef" opacity=".14"/>
+        <path d="M0 130 Q70 86 135 110 T275 99 T380 72 V150 H0" fill="#ddffff" opacity=".16"/>
+        <path d="M35 116 C94 42 152 134 268 49" stroke="#baf5ef" stroke-width="2"
+          stroke-dasharray="3 7" stroke-linecap="round" fill="none"/>
+        <path transform="translate(290 35) rotate(-32)" fill="white"
+          d="M24 0 Q23 -3 15 -3 H5 L-7 -18 H-12 L-6 -3 H-17 L-22 -8 H-25 L-22 0 L-25 8 H-22 L-17 3 H-6 L-12 18 H-7 L5 3 H15 Q23 3 24 0"/>
+      </svg>
+      <div class="brand">Aero<span>Ease</span></div>
+      <div class="tagline">A smoother start to every flight</div>
+    </div>
+    """)
 
 
 # Steps 1–3 use a narrower layout so each screen focuses on one decision.
@@ -154,13 +275,17 @@ if state.step < 4:
 
     with main:
         show_brand()
-        st.caption(f"Step {state.step} of 4")
-        st.progress(state.step / 4)
+        labels = ["Flight", "Check-in", "Timing", "Plan"]
+        steps = "".join(
+            f'<span class="{"active" if i <= state.step else ""}">{i} · {label}</span>'
+            for i, label in enumerate(labels, 1)
+        )
+        st.markdown(f'<div class="steps">{steps}</div>', unsafe_allow_html=True)
 
         # STEP 1 — Find and confirm the flight
         if state.step == 1:
             st.header("Find your flight")
-            st.caption("Try demo flight AA100 from JFK, or enter your own flight.")
+            st.caption("Use your booking details for future flights. No live schedule lookup. Demo available for AA100 from JFK.")
 
             previous = state.search or ("", "", date.today())
 
@@ -191,17 +316,17 @@ if state.step < 4:
                 number, origin, day = state.search
                 match = demo_flights.get((number, origin))
 
-                with st.container(border=True):
+                with st.container(border=True, key="panel_match"):
                     st.subheader(f"{number} · {day:%d %b %Y}")
 
-                    if match:
+                    if match and st.checkbox("Use example schedule instead of my booking"):
                         airline, destination, departure = match
                         st.write(f"**{airlines[airline]}**")
                         st.write(f"{airport_label(origin)} → {airport_label(destination)}")
                         st.write(f"Scheduled departure **{departure:%H:%M} local time**")
                         st.caption("Demo timetable")
                     else:
-                        st.write("No demo match. Enter the details from your booking.")
+                        st.write("Enter the details from your booking.")
                         old = state.flight
                         if (old.get("number"), old.get("origin"), old.get("date")) != state.search:
                             old = {}
@@ -216,12 +341,17 @@ if state.step < 4:
                         ).strip().upper()
                         departure = st.time_input(
                             "Scheduled departure (local time)",
-                            value=old.get("departure", time(12)),
+                            value=old.get("departure"), step=60,
                         )
+
+                    if len(destination) == 3 and not distance_for(origin, destination):
+                        st.warning("No mileage for this route. You can get an airport plan without a delay estimate.")
 
                     if st.button("That’s my flight", type="primary"):
                         if not airline or len(destination) != 3 or not destination.isalpha():
                             st.error("Enter the operating airline and a three-letter destination.")
+                        elif departure is None:
+                            st.error("Enter the scheduled local departure time.")
                         elif origin == destination:
                             st.error("Choose a destination different from the departure airport.")
                         else:
@@ -237,7 +367,7 @@ if state.step < 4:
             st.header("Airport check-in")
             st.caption("These answers help us calculate when you should be at the airport.")
 
-            with st.container(border=True):
+            with st.container(border=True, key="panel_checkin"):
                 bag = st.radio(
                     "Are you checking a bag?", ["Yes", "No"],
                     index=0 if state.answers["bag"] else 1, horizontal=True,
@@ -260,7 +390,7 @@ if state.step < 4:
         elif state.step == 3:
             st.header("When would you like to arrive?")
 
-            with st.container(border=True):
+            with st.container(border=True, key="panel_timing"):
                 preference = st.radio(
                     "Arrival preference",
                     ["Standard arrival", "I’d like 30 extra minutes"],
@@ -285,11 +415,11 @@ else:
     answers = plan["answers"]
     arrival = plan["arrival"]
 
-    sidebar, dashboard = st.columns([1, 2.5], gap="medium")
+    dashboard, sidebar = st.columns([2.5, 1], gap="medium")
 
     with sidebar:
-        with st.container(border=True):
-            st.subheader("My saved journeys")
+        with st.container(border=True, key="panel_saved"):
+            st.subheader("Saved journeys")
 
             if not state.saved:
                 st.caption("Saved journeys will appear here.")
@@ -316,7 +446,7 @@ else:
     with dashboard:
         show_brand()
 
-        with st.container(border=True):
+        with st.container(border=True, key="panel_arrival"):
             st.caption("YOUR AIRPORT PLAN")
             st.header(f"Be at {flight['origin']} by {arrival:%H:%M}")
             st.write(
@@ -338,14 +468,14 @@ else:
         risk_col, details_col = st.columns(2)
 
         with risk_col:
-            with st.container(border=True):
+            with st.container(border=True, key="panel_risk"):
                 st.subheader("Departure delay risk")
                 value = "Unavailable" if plan["risk"] is None else f"{plan['risk']:.0%}"
                 st.metric("Chance of departing 15+ minutes late", value)
                 st.caption(plan["risk_note"])
 
         with details_col:
-            with st.container(border=True):
+            with st.container(border=True, key="panel_flight"):
                 st.subheader("Your flight")
                 st.write(f"**{flight['number']} · {airlines.get(flight['airline'], flight['airline'])}**")
                 st.write(f"{flight['origin']} → {flight['destination']}")
@@ -358,6 +488,7 @@ else:
         journey_key = (
             flight["date"], flight["number"], flight["origin"], flight["destination"]
         )
+        show_trip_tools(plan, journey_key)
         already_saved = state.saved.get(journey_key) == plan
 
         if save_col.button(

@@ -50,3 +50,6 @@ processed_data/
 
 # Fitted preprocessing artifacts
 models/preprocessor.joblib
+
+!/notebooks/route_distances.csv
+!/notebooks/routes_2021.json
