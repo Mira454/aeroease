@@ -1,4 +1,3 @@
-import csv
 import json
 from pathlib import Path
 from datetime import timezone
@@ -132,6 +131,34 @@ def airport_points():
     return points
 
 
+@st.cache_data(ttl=900, show_spinner=False)
+def weather_at(points, hour):
+    missing = ["No forecast"] * 2
+    if not -1 <= (hour.date() - datetime.now(timezone.utc).date()).days <= 16:
+        return missing
+    try:
+        response = requests.get("https://api.open-meteo.com/v1/forecast", params={
+            "latitude": ",".join(str(p[0]) for p in points),
+            "longitude": ",".join(str(p[1]) for p in points),
+            "hourly": "weather_code,temperature_2m", "temperature_unit": "fahrenheit",
+            "start_date": hour.date().isoformat(), "end_date": hour.date().isoformat(),
+            "timezone": "GMT"}, timeout=4)
+        response.raise_for_status()
+        for i, site in enumerate(response.json()[:2]):
+            data = site["hourly"]
+            j = data["time"].index(hour.strftime("%Y-%m-%dT%H:00"))
+            c, temp = data["weather_code"][j], data["temperature_2m"][j]
+            if c is None or temp is None:
+                continue
+            label = ("Clear" if c == 0 else "Fair" if c == 1 else "Pt cloudy" if c == 2
+                     else "Cloudy" if c == 3 else "Fog" if c < 50 else "Drizzle" if c < 60
+                     else "Snow" if 70 <= c < 80 or c in (85,86) else "Storm" if c >= 95 else "Rain")
+            missing[i] = f"{label} {temp:.0f}°F"
+    except (requests.RequestException, ValueError, TypeError, IndexError, KeyError):
+        pass
+    return missing
+
+
 def show_route(origin, dest):
     if hasattr(st, "iframe"):
         embed = st.iframe
@@ -150,7 +177,13 @@ def show_route(origin, dest):
             st.info("No coordinates found for " + ", ".join(missing)
                     + ". Check the three-letter IATA airport code.")
             return
-        coords = json.dumps([points[origin], points[dest]])
+        import airportsdata
+        zone = airportsdata.load("IATA").get(origin, {}).get("tz") or "America/New_York"
+        flight = state.plan["flight"]
+        hour = datetime.combine(flight["date"], flight["departure"], ZoneInfo(zone)).astimezone(timezone.utc)
+        pair = [points[origin], points[dest]]
+        weather = weather_at(pair, hour.replace(minute=0,second=0,microsecond=0))
+        coords = json.dumps(pair)
         embed("""
 <style>
 body{margin:0;background:#03203D;color:white;font:14px system-ui}
@@ -167,6 +200,7 @@ border:1px solid #639CC5;border-radius:20px;padding:6px 14px;cursor:pointer}
 </g></svg>
 <button id="play">Pause</button>
 <script>
+const weather = """ + json.dumps(weather) + """;
 const coords = """ + coords + """;
 const $=id=>document.getElementById(id);
 const svg=$('map'), line=$('line'), plane=$('plane');
@@ -177,12 +211,12 @@ label();
 $('play').onclick=()=>{paused=!paused;label()};
 function draw(){
  const w=svg.clientWidth;
- let a=[55,170], b=[w-55,170];
- if(world && w>160){
+ let a=[56,170], b=[w-56,170];
+ if(world && w>235){
    const ends=coords.map(([lat,lon])=>[lon,lat]);
    const center=d3.geoInterpolate(...ends)(.5);
    const proj=d3.geoAzimuthalEquidistant().rotate([-center[0],-center[1]])
-     .fitExtent([[44,74],[w-44,230]],{type:'MultiPoint',coordinates:ends});
+     .fitExtent([[59,96],[w-59,228]],{type:'MultiPoint',coordinates:ends});
    [a,b]=ends.map(p=>proj(p));
    $('land').innerHTML='<path fill="#639CC5" stroke="#03203D" stroke-width=".6" d="'+d3.geoPath(proj)(world)+'"/>';
  }
@@ -194,6 +228,8 @@ function draw(){
  $('pins').innerHTML=[a,b].map(([x,y],i)=>`<g transform="translate(${x},${y})">
  <path fill="#EB2F33" stroke="white" stroke-width="1.5" d="M0 0 Q-11 -12 -11 -19 A11 11 0 1 1 11 -19 Q11 -12 0 0"/>
  <circle cy="-19" r="4" fill="white"/>
+ <rect x="-54" y="-82" width="108" height="23" rx="6" fill="#fff"/>
+ <text y="-66" text-anchor="middle" fill="#03203D" font-size="12" font-weight="700">${weather[i]}</text>
  <rect x="-24" y="-58" width="48" height="23" rx="6" fill="#03203D"/>
  <text y="-42" text-anchor="middle" fill="white" font-weight="700">${['FROM_CODE','TO_CODE'][i]}</text></g>`).join('');
 }
@@ -218,41 +254,28 @@ if(window.d3 && window.topojson)
  .catch(()=>{world=null;draw()});
 </script>
 """.replace("FROM_CODE", origin).replace("TO_CODE", dest), height=280)
+        st.caption("Weather at both airports for the scheduled departure hour · [Open-Meteo](https://open-meteo.com/) · Forecasts subject to availability")
         st.caption("Illustrative route only · No live tracking · Map data © Natural Earth")
 
 
-# Demo timetable. Each example is available on the date the passenger selects.
-airports = {
-    "JFK": "New York",
-    "LAX": "Los Angeles",
-    "ORD": "Chicago",
-    "MIA": "Miami",
-    "SEA": "Seattle",
-    "DEN": "Denver",
-}
-
-airlines = {
-    "AA": "American Airlines",
-    "UA": "United Airlines",
-    "DL": "Delta Air Lines",
-}
-
-demo_flights = {
-    ("AA100", "JFK"): ("AA", "LAX", time(17, 0)),
-    ("UA200", "ORD"): ("UA", "MIA", time(14, 15)),
-    ("DL300", "SEA"): ("DL", "DEN", time(9, 30)),
-}
-
-@st.cache_data
-def load_distances():
-    with Path(__file__).with_name("route_distances.csv").open(newline="") as file:
-        return {(row["Origin"], row["Dest"]): float(row["Distance"])
-                for row in csv.DictReader(file)}
+airlines = dict(item.split(":",1) for item in (
+    "AA:American Airlines|AS:Alaska Airlines|B6:JetBlue|C5:CommuteAir|DL:Delta Air Lines|"
+    "EM:Empire Airlines|F9:Frontier Airlines|G4:Allegiant Air|G7:GoJet Airlines|HA:Hawaiian Airlines|"
+    "MQ:Envoy Air|NK:Spirit Airlines|OH:PSA Airlines|OO:SkyWest Airlines|PT:Piedmont Airlines|"
+    "QX:Horizon Air|UA:United Airlines|WN:Southwest Airlines|YV:Mesa Airlines|YX:Republic Airways|"
+    "ZW:Air Wisconsin|9E:Endeavor Air"
+).split("|"))
 
 
-def distance_for(origin, dest):
-    routes = load_distances()
-    return routes.get((origin, dest)) or routes.get((dest, origin))
+@st.cache_resource
+def flight_options():
+    return json.loads(Path(__file__).with_name("flight_options.json").read_text())
+
+
+@st.cache_resource
+def cities():
+    import airportsdata
+    return {**{k:v["city"] for k,v in airportsdata.load("IATA").items()}, "PBI":"West Palm Beach"}
 
 
 # Session data survives Back, Continue, and Edit details.
@@ -271,14 +294,14 @@ def go_to(step):
 
 
 def airport_label(code):
-    return f"{code} – {airports[code]}" if code in airports else code
+    return f"{code} · {cities().get(code, code)}"
 
 
 def delay_estimate(flight):
     """Ask the existing AeroEase FastAPI endpoint for its prediction."""
     origin = flight["origin"]
     dest = flight["destination"]
-    miles = distance_for(origin, dest)
+    miles = flight_options()[flight["airline"]][origin].get(dest)
 
     if miles is None:
         return None, "Route distance is unavailable for this flight."
@@ -396,7 +419,7 @@ def build_plan():
     answers = state.answers.copy()
 
     # Illustrative airport timing rules for the prototype
-    minutes = 90
+    minutes = 75 if answers.get("tight") else 90
     if answers["bag"]:
         minutes += 30
     if not answers["boarding_pass"]:
@@ -440,88 +463,37 @@ if state.step < 4:
         )
         st.markdown(f'<div class="steps">{steps}</div>', unsafe_allow_html=True)
 
-        # STEP 1 — Find and confirm the flight
         if state.step == 1:
             st.header("Find your flight")
             st.markdown("**AeroEase supports U.S. domestic flights only.**")
-            st.caption("Use your booking details for future flights. No live schedule lookup. Demo available for AA100 from JFK.")
+            old = state.flight
+            routes = flight_options()
+            def pick(column, label, options, previous, display):
+                choices = sorted(options, key=display)
+                return column.selectbox(label, choices, format_func=display,
+                    index=choices.index(previous) if previous in choices else 0)
 
-            previous = state.search or ("", "", date.today())
-
-            with st.form("flight_search"):
+            with st.container(border=True, key="panel_search"):
+                left, right = st.columns([2, 1])
+                airline = pick(left, "Operating airline", routes, old.get("airline","AA"),
+                               lambda a: f"{airlines[a]} ({a})")
+                number = right.text_input("Flight no. (optional)", old.get("digits",""), max_chars=6).strip().upper()
                 left, right = st.columns(2)
-                number = left.text_input(
-                    "Flight number", value=previous[0], placeholder="AA100"
-                )
-                origin = right.text_input(
-                    "Departure airport code", value=previous[1], placeholder="JFK"
-                )
-                day = st.date_input(
-                    "Departure date", value=previous[2], format="DD/MM/YYYY"
-                )
-                search = st.form_submit_button("Find flight", type="primary")
-
-            if search:
-                number = "".join(number.upper().split())
-                origin = origin.strip().upper()
-
-                if not number or len(origin) != 3 or not origin.isalpha():
-                    state.search = None
-                    st.error("Enter a flight number and a three-letter airport code.")
-                else:
-                    state.search = (number, origin, day)
-
-            if state.search:
-                number, origin, day = state.search
-                match = demo_flights.get((number, origin))
-
-                with st.container(border=True, key="panel_match"):
-                    st.subheader(f"{number} · {day:%d %b %Y}")
-
-                    if match and st.checkbox("Use example schedule instead of my booking"):
-                        airline, destination, departure = match
-                        st.write(f"**{airlines[airline]}**")
-                        st.write(f"{airport_label(origin)} → {airport_label(destination)}")
-                        st.write(f"Scheduled departure **{departure:%H:%M} local time**")
-                        st.caption("Demo timetable")
+                origin = pick(left, "From", routes[airline], old.get("origin","JFK"), airport_label)
+                dest = pick(right, "To", routes[airline][origin], old.get("destination","LAX"), airport_label)
+                left, right = st.columns(2)
+                day = left.date_input("Departure date", max(date.today(),old.get("date",date.today())), min_value=date.today())
+                departure = right.time_input("Scheduled departure (local)", old.get("departure",time(17,30)), step=60)
+                st.caption("Routes reflect 2021–22 flight data. Check your booking for the current schedule.")
+                if st.button("Continue", type="primary"):
+                    digits = number.removeprefix(airline) if not number.isdigit() else number
+                    if number and not (digits.isascii() and digits.isdigit() and 1 <= int(digits) <= 9999):
+                        st.error("Enter up to four digits, optionally prefixed by the selected airline code.")
                     else:
-                        st.write("Enter the details from your booking.")
-                        old = state.flight
-                        if (old.get("number"), old.get("origin"), old.get("date")) != state.search:
-                            old = {}
+                        state.flight = dict(airline=airline, origin=origin, destination=dest,
+                            date=day, departure=departure, digits=digits, number=airline+digits)
+                        go_to(2)
 
-                        airline = st.text_input(
-                            "Operating airline code", value=old.get("airline", ""),
-                            placeholder="AA",
-                        ).strip().upper()
-                        destination = st.text_input(
-                            "Destination airport code", value=old.get("destination", ""),
-                            placeholder="LAX",
-                        ).strip().upper()
-                        departure = st.time_input(
-                            "Scheduled departure (local time)",
-                            value=old.get("departure"), step=60,
-                        )
-
-                    if len(destination) == 3 and not distance_for(origin, destination):
-                        st.warning("No mileage for this route. You can get an airport plan without a delay estimate.")
-
-                    if st.button("That’s my flight", type="primary"):
-                        if not airline or len(destination) != 3 or not destination.isalpha():
-                            st.error("Enter the operating airline and a three-letter destination.")
-                        elif departure is None:
-                            st.error("Enter the scheduled local departure time.")
-                        elif origin == destination:
-                            st.error("Choose a destination different from the departure airport.")
-                        else:
-                            state.flight = {
-                                "number": number, "airline": airline,
-                                "origin": origin, "destination": destination,
-                                "date": day, "departure": departure,
-                            }
-                            go_to(2)
-
-        # STEP 2 — Airport check-in
         elif state.step == 2:
             st.header("Airport check-in")
             st.caption("These answers help us calculate when you should be at the airport.")
@@ -552,10 +524,12 @@ if state.step < 4:
             with st.container(border=True, key="panel_timing"):
                 preference = st.radio(
                     "Arrival preference",
-                    ["Standard arrival", "I’d like 30 extra minutes"],
-                    index=int(state.answers["extra"]),
+                    ["Standard arrival", "I’d like 30 extra minutes", "Just in time"],
+                    index=2 if state.answers.get("tight") else int(state.answers["extra"]),
                 )
 
+                st.caption("Just in time allows 15 minutes less than standard. Bag drop and check-in time still apply. Check airline deadlines.")
+            state.answers["tight"] = preference == "Just in time"
             state.answers["extra"] = preference == "I’d like 30 extra minutes"
 
             back, forward = st.columns(2)
@@ -574,10 +548,11 @@ else:
     answers = plan["answers"]
     arrival = plan["arrival"]
 
-    st.html("<style>.stApp .block-container {max-width:none;width:100%}</style>")
+    _, main, _ = st.columns([1, 5, 1])
 
-    with st.container():
+    with main:
         show_brand()
+        st.markdown('<div class="steps">' + "".join(f'<span class="active">{i} · {name}</span>' for i,name in enumerate(["Flight","Check-in","Timing","Plan"],1)) + "</div>", unsafe_allow_html=True)
 
         with st.container(border=True, key="panel_arrival"):
 
@@ -603,7 +578,7 @@ else:
                 unsafe_allow_html=True
             )
 
-            parts = ["90 minutes at the airport"]
+            parts = ["75 minutes (just in time)" if answers.get("tight") else "90 minutes at the airport"]
             if answers["bag"]:
                 parts.append("30 minutes for bag drop")
             if not answers["boarding_pass"]:
@@ -626,10 +601,12 @@ else:
                 if risk is None:
                     st.markdown("**Unavailable**")
                 else:
+                    percent = int(risk * 100 + 0.5)
+                    color = "#13764B" if percent <= 30 else "#B95000" if percent <= 60 else "#D32332"
                     st.html(f"""
-                    <div class="risk-number">{risk:.0%}</div>
+                    <div class="risk-number" style="color:{color}">{percent}%</div>
                     <div class="risk-track" aria-hidden="true">
-                        <div style="width:{risk:.2%}"></div>
+                        <div style="width:{risk:.2%};background:{color}"></div>
                     </div>
                     """)
                 st.caption(plan["risk_note"])
@@ -646,7 +623,7 @@ else:
 
         save_col, edit_col = st.columns(2)
         journey_key = (
-            flight["date"], flight["number"], flight["origin"], flight["destination"]
+            flight["date"], flight["number"], flight["origin"], flight["destination"], flight["departure"]
         )
         show_trip_tools(plan, journey_key)
         already_saved = state.saved.get(journey_key) == plan
@@ -662,27 +639,27 @@ else:
         if edit_col.button("Edit details"):
             go_to(1)
 
-    with st.container(border=True, key="panel_saved"):
-        st.subheader("Saved journeys")
+        with st.container(border=True, key="panel_saved"):
+            st.subheader("Saved journeys")
 
-        if not state.saved:
-            st.caption("Saved journeys will appear here.")
+            if not state.saved:
+                st.caption("Saved journeys will appear here.")
 
-        for key, saved_plan in state.saved.items():
-            saved_flight = saved_plan["flight"]
-            label = (
-                f"{saved_flight['date']:%d %b} · "
-                f"{saved_flight['origin']} → {saved_flight['destination']} · "
-                f"{saved_flight['number']}"
-            )
-            if st.button(label, key=f"open_{key}"):
-                state.plan = saved_plan
-                state.flight = saved_flight.copy()
-                state.answers = saved_plan["answers"].copy()
-                state.search = (
-                    saved_flight["number"], saved_flight["origin"], saved_flight["date"]
+            for key, saved_plan in state.saved.items():
+                saved_flight = saved_plan["flight"]
+                label = (
+                    f"{saved_flight['date']:%d %b} · "
+                    f"{saved_flight['origin']} → {saved_flight['destination']} · "
+                    f"{saved_flight['number']}"
                 )
-                st.rerun()
+                if st.button(label, key=f"open_{key}"):
+                    state.plan = saved_plan
+                    state.flight = saved_flight.copy()
+                    state.answers = saved_plan["answers"].copy()
+                    state.search = (
+                        saved_flight["number"], saved_flight["origin"], saved_flight["date"]
+                    )
+                    st.rerun()
 
-        st.divider()
-        st.caption("Estimates use historical data. Live flight status is unavailable.")
+            st.divider()
+            st.caption("Estimates use historical data. Live flight status is unavailable.")
