@@ -297,11 +297,73 @@ def airport_label(code):
     return f"{code} · {cities().get(code, code)}"
 
 
+def show_model_inputs(plan):
+    from html import escape
+    from math import cos, sin, tau
+
+    flight = plan["flight"]
+    day, clock = flight["date"], flight["departure"]
+    carrier, origin, dest = flight["airline"], flight["origin"], flight["destination"]
+    miles = route_miles(flight)
+    rows = [
+        ("Airline", f"{airlines[carrier]} ({carrier})"),
+        ("From", airport_label(origin)),
+        ("To", airport_label(dest)),
+        ("Distance", f"{miles:,} miles" if miles is not None else "Unavailable"),
+        ("Local departure", clock.strftime("%H:%M")),
+        ("Day of week", day.strftime("%A")),
+        ("Month", day.strftime("%B")),
+    ]
+    # Mirror api/fast.py, including its one-based weekday and month.
+    angles = {
+        "Time": tau * (clock.hour * 60 + clock.minute) / 1440,
+        "Day": tau * day.isoweekday() / 7,
+        "Month": tau * day.month / 12,
+    }
+    encoded = [(f"{name}_{suffix}", f"{fn(angle):.4f}")
+               for name, angle in angles.items() for suffix, fn in (("sin", sin), ("cos", cos))]
+
+    def fields(items):
+        return "".join(f"<dt>{escape(label)}</dt><dd>{escape(value)}</dd>" for label, value in items)
+
+    title = "How was my delay risk calculated?" if plan["risk"] is not None else "View flight inputs"
+    st.html(f"""
+    <style>
+    .ae-inputs {{color:#03203d;background:white;border-radius:14px;overflow:hidden}}
+    .ae-inputs summary {{cursor:pointer;font-size:.92rem;font-weight:600;padding:12px 14px}}
+    .ae-inputs > summary {{background:#092f50;color:white}}
+    .ae-inputs summary:hover {{text-decoration:underline}}
+    .ae-inputs summary:focus-visible {{outline:3px solid #67b4e8;outline-offset:-4px}}
+    .ae-inputs dl {{display:grid;grid-template-columns:auto 1fr;gap:7px 12px;
+        margin:14px;font-size:.88rem;font-variant-numeric:tabular-nums}}
+    .ae-inputs dd {{text-align:right;margin:0;font-weight:600;overflow-wrap:anywhere}}
+    .ae-inputs p {{margin:12px 14px;font-size:.85rem;line-height:1.45;color:#38556c}}
+    .ae-inputs details {{background:#eef6fb}}
+    </style>
+    <details class="ae-inputs">
+      <summary><span aria-hidden="true">ⓘ</span> {title}</summary>
+      <p>The model uses these details to estimate the chance of departing at least 15 minutes late.</p>
+      <dl>{fields(rows)}</dl>
+      <p>Weather, flight number, bags and arrival preferences don’t affect this estimate.</p>
+      <details>
+        <summary>View engineered features</summary>
+        <p>Sine and cosine keep nearby times close together, even across midnight,
+        the end of the week or the new year. Values are rounded to four decimals.</p>
+        <dl>{fields(encoded)}</dl>
+      </details>
+    </details>
+    """)
+
+
+def route_miles(flight):
+    return flight_options()[flight["airline"]][flight["origin"]].get(flight["destination"])
+
+
 def delay_estimate(flight):
     """Ask the existing AeroEase FastAPI endpoint for its prediction."""
     origin = flight["origin"]
     dest = flight["destination"]
-    miles = flight_options()[flight["airline"]][origin].get(dest)
+    miles = route_miles(flight)
 
     if miles is None:
         return None, "Route distance is unavailable for this flight."
@@ -620,6 +682,8 @@ else:
                 for field in ("terminal", "gate"):
                     if flight.get(field):
                         st.write(f"{field.title()}: {flight[field]}")
+
+            show_model_inputs(plan)
 
         save_col, edit_col = st.columns(2)
         journey_key = (
