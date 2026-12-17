@@ -140,7 +140,7 @@ def weather_at(points, hour):
         response = requests.get("https://api.open-meteo.com/v1/forecast", params={
             "latitude": ",".join(str(p[0]) for p in points),
             "longitude": ",".join(str(p[1]) for p in points),
-            "hourly": "weather_code,temperature_2m", "temperature_unit": "fahrenheit",
+            "hourly": "weather_code,temperature_2m,is_day", "temperature_unit": "fahrenheit",
             "start_date": hour.date().isoformat(), "end_date": hour.date().isoformat(),
             "timezone": "GMT"}, timeout=4)
         response.raise_for_status()
@@ -150,10 +150,25 @@ def weather_at(points, hour):
             c, temp = data["weather_code"][j], data["temperature_2m"][j]
             if c is None or temp is None:
                 continue
-            label = ("Clear" if c == 0 else "Fair" if c == 1 else "Pt cloudy" if c == 2
-                     else "Cloudy" if c == 3 else "Fog" if c < 50 else "Drizzle" if c < 60
-                     else "Snow" if 70 <= c < 80 or c in (85,86) else "Storm" if c >= 95 else "Rain")
-            missing[i] = f"{label} {temp:.0f}°F"
+            day = data.get("is_day")
+            night = day is not None and day[j] == 0
+            if c in (0, 1, 2):
+                icon = "🌙" if night else ("☀️", "🌤️", "⛅")[c]
+                if night and c == 2:
+                    icon = "☁️"
+            elif c == 3:
+                icon = "☁️"
+            elif c in (45, 48):
+                icon = "🌫️"
+            elif c in (51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82):
+                icon = "🌧️"
+            elif c in (71, 73, 75, 77, 85, 86):
+                icon = "❄️"
+            elif c in (95, 96, 99):
+                icon = "⛈️"
+            else:
+                icon = ""
+            missing[i] = f"{icon} {temp:.0f}°F".strip()
     except (requests.RequestException, ValueError, TypeError, IndexError, KeyError):
         pass
     return missing
@@ -229,7 +244,7 @@ function draw(){
  <path fill="#EB2F33" stroke="white" stroke-width="1.5" d="M0 0 Q-11 -12 -11 -19 A11 11 0 1 1 11 -19 Q11 -12 0 0"/>
  <circle cy="-19" r="4" fill="white"/>
  <rect x="-54" y="-82" width="108" height="23" rx="6" fill="#fff"/>
- <text y="-66" text-anchor="middle" fill="#03203D" font-size="12" font-weight="700">${weather[i]}</text>
+ <text y="-66" text-anchor="middle" fill="#03203D" font-size="15" font-weight="700">${weather[i]}</text>
  <rect x="-24" y="-58" width="48" height="23" rx="6" fill="#03203D"/>
  <text y="-42" text-anchor="middle" fill="white" font-weight="700">${['FROM_CODE','TO_CODE'][i]}</text></g>`).join('');
 }
